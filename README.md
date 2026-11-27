@@ -1,6 +1,6 @@
 # Bid & Line
 
-[Play bidding tic-tac-toe](https://bidding-tic-tac-toe.vercel.app)
+[Play bidding tic-tac-toe](https://bid-and-line.vercel.app)
 
 Play a solo match against the optimal bot, or choose **Play a friend** to create a two-player room. Send the invite link or six-character code to your opponent. Both players can request a rematch at the same table.
 
