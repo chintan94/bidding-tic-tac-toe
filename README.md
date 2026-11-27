@@ -1,6 +1,6 @@
 # Bid & Line
 
-[Play bidding tic-tac-toe](https://bid-and-line.chintan69.chatgpt.site)
+[Play bidding tic-tac-toe](https://bidding-tic-tac-toe.vercel.app)
 
 Play a solo match against the optimal bot, or choose **Play a friend** to create a two-player room. Send the invite link or six-character code to your opponent. Both players can request a rematch at the same table.
 
@@ -60,17 +60,23 @@ node --experimental-strip-types solver/verify-stacks.mjs
 node --experimental-strip-types solver/tactics.test.mjs
 ```
 
+## Bot match review and feedback
+
+After a solo match, pick a mark on the review board to see that auction’s bids and the solver’s bid from your seat. Choose **Whole match** for general feedback. Players can send a reaction, a written note, or both. The submitted record includes the starting stack, initial tie holder, auction history, selected auction and result so the game can be replayed.
+
+To read submissions, open the [private Vercel store](https://vercel.com/chintan94s-projects/bidding-tic-tac-toe/stores/blob/store_tL9jnsqetzCnUQuR/manage-blobs) and select the `feedback/` folder. Each JSON file is one submission. Preview deployments use a separate `preview/` prefix.
+
 ## Running locally
 
-Use Node.js 22.13 or newer. Install the locked dependencies, build the Worker, and initialize the local room database once.
+Use Node.js 24 and run:
 
 ```sh
 npm ci
-npm run build
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_icy_forgotten_one.sql
-npm start
+npm run dev
 ```
 
-Open the local address printed by Wrangler. To test a friend match on one machine, open the invite in a separate browser profile. Solo games run entirely in the browser. Room games use a Worker and a D1 database. The server checks the seat, round, balance and board before accepting an action. A version check serializes concurrent updates. Opponents see a pending bid's lock status until both bids have been submitted.
+Open the address printed by Next.js. Use a separate browser profile to test a friend's seat. Solo matches run in the browser. Local room state and submitted feedback persist in `.data/game.sqlite`. To read local submissions, query `SELECT body FROM records WHERE path LIKE 'feedback/%'`.
 
-Refreshing a room in the same tab preserves the seat. The invite contains only the room code. Rooms expire 24 hours after their most recent change.
+## Hosting
+
+Vercel builds the Next.js application from the GitHub repository. The room and feedback endpoints use a connected private Vercel Blob store with `BLOB_STORE_ID` and Vercel OIDC authentication. Room updates use conditional writes and rooms close after 24 hours of inactivity. A room invite contains only its code. Refreshing the same tab preserves its seat.

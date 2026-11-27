@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { readRecord, writeRecord } from "@/lib/storage";
 import {
   bid,
   chipPool,
@@ -19,13 +19,15 @@ type Room = {
   host: string;
   guest: string | null;
   version: number;
-  game: string;
+  state: Match;
+  expires: number;
 };
 const lifetime = 24 * 60 * 60 * 1000;
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-function snapshot(room: Room, side: Side, state: Match) {
+function snapshot(room: Room, side: Side) {
+  const state = room.state;
   return json({
     code: room.code,
     joined: !!room.guest,
@@ -46,7 +48,20 @@ async function tokenHash(token: string) {
   ).join("");
 }
 export async function POST(request: Request) {
-  if (!env.DB) return json({ error: "Room service is unavailable." }, 503);
+  try {
+    return await handleRoom(request);
+  } catch (error) {
+    console.error(
+      "Room storage error",
+      error instanceof Error ? error.name : "unknown",
+    );
+    return json(
+      { error: "Room service is unavailable. Please try again." },
+      503,
+    );
+  }
+}
+async function handleRoom(request: Request) {
   const token = request.headers.get("Authorization")?.replace(/^Bearer /, "");
   if (!token || !/^[a-f\d-]{36}$/i.test(token))
     return json(
@@ -54,7 +69,6 @@ export async function POST(request: Request) {
       403,
     );
   const player = await tokenHash(token);
-  const db = env.DB;
   const body = (await request.json().catch(() => null)) as Record<
     string,
     unknown
@@ -72,49 +86,41 @@ export async function POST(request: Request) {
         },
         400,
       );
-    await db
-      .prepare("DELETE FROM rooms WHERE expires < ?")
-      .bind(Date.now())
-      .run();
     const state: Match = {
       game: newGame(randomSide(), stack),
       match: 1,
       again: [],
     };
-    const game = JSON.stringify(state);
     for (let i = 0; i < 4; i++) {
       const code = Array.from(
         crypto.getRandomValues(new Uint8Array(6)),
         (n) => alphabet[n % alphabet.length],
       ).join("");
-      const saved = await db
-        .prepare(
-          "INSERT OR IGNORE INTO rooms(code,host,game,expires) VALUES(?,?,?,?)",
-        )
-        .bind(code, player, game, Date.now() + lifetime)
-        .run();
-      if (saved.meta.changes)
-        return snapshot(
-          { code, host: player, guest: null, version: 0, game },
-          "X",
-          state,
-        );
+      const room = {
+        code,
+        host: player,
+        guest: null,
+        version: 0,
+        state,
+        expires: Date.now() + lifetime,
+      };
+      if (await writeRecord(`rooms/${code}.json`, room, undefined, 1))
+        return snapshot(room, "X");
     }
     return json({ error: "Please try creating a room again." }, 503);
   }
   if (typeof code !== "string" || !/^[A-Z2-9]{6}$/.test(code))
     return json({ error: "Enter a six-character room code." }, 400);
   for (let attempt = 0; attempt < 6; attempt++) {
-    const room = await db
-      .prepare("SELECT * FROM rooms WHERE code=? AND expires>?")
-      .bind(code, Date.now())
-      .first<Room>();
-    if (!room)
+    const path = `rooms/${code}.json`;
+    const stored = await readRecord<Room>(path);
+    const room = stored?.value;
+    if (!stored || !room || room.expires <= Date.now())
       return json(
         { error: "This room has expired or the code is incorrect." },
         404,
       );
-    const state: Match = JSON.parse(room.game);
+    const state = room.state;
     let side: Side | null =
       room.host === player ? "X" : room.guest === player ? "O" : null;
     if (action === "join" && !side && !room.guest) {
@@ -130,8 +136,7 @@ export async function POST(request: Request) {
           },
           403,
         );
-      if (action === "sync" || action === "join")
-        return snapshot(room, side, state);
+      if (action === "sync" || action === "join") return snapshot(room, side);
       if (!room.guest || body.match !== state.match)
         return json({ error: "The table has changed. Try again." }, 409);
       const g = state.game;
@@ -156,20 +161,10 @@ export async function POST(request: Request) {
         }
       }
     }
-    const saved = await db
-      .prepare(
-        "UPDATE rooms SET guest=?, game=?, expires=?, version=version+1 WHERE code=? AND version=?",
-      )
-      .bind(
-        room.guest,
-        JSON.stringify(state),
-        Date.now() + lifetime,
-        code,
-        room.version,
-      )
-      .run();
-    if (saved.meta.changes)
-      return snapshot({ ...room, version: room.version + 1 }, side, state);
+    room.version++;
+    room.expires = Date.now() + lifetime;
+    if (await writeRecord(path, room, stored.tag, 1))
+      return snapshot(room, side);
   }
   return json({ error: "The table is busy. Please try again." }, 409);
 }

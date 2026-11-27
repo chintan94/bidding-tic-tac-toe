@@ -818,3 +818,37 @@ details p {
     display: none;
   }
 }
+
+.match-feedback {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 32px;
+  margin-top: 22px;
+  padding: clamp(18px, 3vw, 30px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--white);
+}
+.match-feedback h2 { display: flex; align-items: center; gap: 10px; font-size: 25px; letter-spacing: -1px; }
+.match-feedback p { margin: 8px 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+.review-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: 162px; margin: 14px 0 6px; }
+.review-board button { display: grid; place-items: center; position: relative; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+.review-board small { position: absolute; right: 4px; bottom: 2px; font-size: 10px; }
+.review-board .selected, .feedback-topics [aria-pressed="true"] { background: #e2e9fa; border-color: var(--blue); color: var(--blue); }
+.review .text-btn { color: var(--blue); }
+.review .text-btn:disabled { color: var(--muted); }
+.review-note { margin-top: 10px; }
+.review-note p { margin: 3px 0; }
+.feedback-form { border-left: 1px solid var(--line); padding-left: 28px; }
+.feedback-form fieldset { min-width: 0; padding: 0; margin: 18px 0 0; border: 0; }
+.feedback-form legend { font-size: 14px; font-weight: 650; padding: 0; }
+.feedback-topics { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+.feedback-topics .help { padding: 7px 12px; }
+.feedback-form label span { font-weight: 400; color: var(--muted); }
+.feedback-form textarea { display: block; width: 100%; margin: 7px 0 12px; padding: 10px 12px; border: 1px solid #aaa99d; border-radius: 8px; font: inherit; resize: vertical; background: var(--paper); }
+.feedback-form textarea:focus-visible { outline: 3px solid #d57b17; outline-offset: 2px; }
+.feedback-form .feedback-saved { display: flex; align-items: center; gap: 8px; color: #365a31; }
+@media (max-width: 720px) {
+  .match-feedback { grid-template-columns: 1fr; gap: 20px; }
+  .feedback-form { border-left: 0; border-top: 1px solid var(--line); padding: 18px 0 0; }
+}

@@ -34,6 +34,8 @@ import {
   type Side,
   type View,
 } from "@/lib/game";
+import Image from "next/image";
+import MatchFeedback from "./match-feedback";
 import { solverFor } from "@/solver/bot.mjs";
 
 type Room = {
@@ -170,6 +172,59 @@ async function requestRoom(
   if (!response.ok) throw Error(data.error || "The room could not be reached.");
   return data;
 }
+function BidForm({
+  bidMax,
+  busy,
+  submitBid,
+}: {
+  bidMax: number;
+  busy: boolean;
+  submitBid: (amount: number) => void;
+}) {
+  const [amount, setAmount] = useState(1);
+  const stake = Math.min(bidMax, amount);
+  return (
+    <div className="bid-form">
+      <label htmlFor="stake">
+        Your bid <span>{bidMax} available</span>
+      </label>
+      <div className="stepper">
+        <button
+          aria-label="Decrease bid"
+          disabled={stake === 0}
+          onClick={() => setAmount(stake - 1)}
+        >
+          <Minus size={18} />
+        </button>
+        <output htmlFor="stake">{stake}</output>
+        <button
+          aria-label="Increase bid"
+          disabled={stake >= bidMax}
+          onClick={() => setAmount(stake + 1)}
+        >
+          <Plus size={18} />
+        </button>
+      </div>
+      <input
+        id="stake"
+        aria-label="Bid amount"
+        type="range"
+        min="0"
+        max={bidMax}
+        value={stake}
+        onChange={(e) => setAmount(Number(e.target.value))}
+      />
+      <button
+        className="btn primary"
+        disabled={busy}
+        onClick={() => submitBid(stake)}
+      >
+        <LockKeyhole size={17} /> Lock bid of {stake}
+      </button>
+    </div>
+  );
+}
+
 export default function Home() {
   const [modal, setModal] = useState<Modal>(null);
   const [stack, setStack] = useState(DEFAULT_STACK);
@@ -177,7 +232,6 @@ export default function Home() {
   const [solo, setSolo] = useState<Game | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const [code, setCode] = useState("");
-  const [amount, setAmount] = useState(1);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
@@ -196,6 +250,8 @@ export default function Home() {
   useEffect(() => {
     try {
       const saved = Number(localStorage.getItem("bid-line-starting-chips"));
+      // Restore the browser-only preference after hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (validStack(saved)) setStack(saved);
     } catch {
       /* Browser storage is optional. */
@@ -261,9 +317,6 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, [solo]);
   useEffect(() => {
-    setAmount(Math.min(1, game?.chips[side] ?? DEFAULT_STACK));
-  }, [placed, currentCode, room?.match, side]); // Reset stake only for a new auction.
-  useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(""), 2200);
     return () => clearTimeout(timer);
@@ -277,7 +330,6 @@ export default function Home() {
     setSolo(newGame(randomSide(), stack));
     setRoom(null);
     setError("");
-    setAmount(1);
     window.scrollTo(0, 0);
   }
   function lobby() {
@@ -316,7 +368,7 @@ export default function Home() {
       if (ticket === roomTicket.current) setBusy(false);
     }
   }
-  function submitBid() {
+  function submitBid(amount: number) {
     if (!solo) {
       void remote("bid", { amount });
       return;
@@ -351,8 +403,6 @@ export default function Home() {
       setError("Share the six-character room code with your opponent.");
     }
   }
-  const bidMax = game?.chips[side] ?? DEFAULT_STACK;
-  const stake = Math.min(bidMax, amount);
   return (
     <div className="shell">
       <header>
@@ -413,7 +463,9 @@ export default function Home() {
                 </div>
               </div>
               <div className="hero-image">
-                <img
+                <Image
+                  fill
+                  unoptimized
                   src="/tabletop.webp"
                   alt="A wooden tic-tac-toe board with red crosses, blue rings, and stacks of bidding chips"
                   fetchPriority="high"
@@ -565,44 +617,12 @@ export default function Home() {
                     <ArrowRight size={17} />
                   </button>
                 ) : !game.turn && !game.locked[side] ? (
-                  <div className="bid-form">
-                    <label htmlFor="stake">
-                      Your bid <span>{bidMax} available</span>
-                    </label>
-                    <div className="stepper">
-                      <button
-                        aria-label="Decrease bid"
-                        disabled={stake === 0}
-                        onClick={() => setAmount(stake - 1)}
-                      >
-                        <Minus size={18} />
-                      </button>
-                      <output htmlFor="stake">{stake}</output>
-                      <button
-                        aria-label="Increase bid"
-                        disabled={stake >= bidMax}
-                        onClick={() => setAmount(stake + 1)}
-                      >
-                        <Plus size={18} />
-                      </button>
-                    </div>
-                    <input
-                      id="stake"
-                      aria-label="Bid amount"
-                      type="range"
-                      min="0"
-                      max={bidMax}
-                      value={stake}
-                      onChange={(e) => setAmount(Number(e.target.value))}
-                    />
-                    <button
-                      className="btn primary"
-                      disabled={busy}
-                      onClick={submitBid}
-                    >
-                      <LockKeyhole size={17} /> Lock bid of {stake}
-                    </button>
-                  </div>
+                  <BidForm
+                    key={placed}
+                    bidMax={game.chips[side]}
+                    busy={busy}
+                    submitBid={submitBid}
+                  />
                 ) : null}
                 {last && (
                   <div className="last-bid">
@@ -634,6 +654,7 @@ export default function Home() {
                 )}
               </div>
             </div>
+            {solo?.result && <MatchFeedback game={solo} />}
             {!!game.history.length && (
               <details>
                 <summary>
