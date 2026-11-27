@@ -1,6 +1,4 @@
 // Exact finite-game solution for sealed, integer Richman auctions.
-export const TOTAL_CHIPS = 20;
-const STATE_COUNT = (TOTAL_CHIPS + 1) * 2;
 const POWERS = Array.from({ length: 9 }, (_, i) => 3 ** i);
 const BOARD_COUNT = 3 ** 9;
 const LINES = [
@@ -37,189 +35,198 @@ function encode(board) {
   return code;
 }
 
-// Index by X's chips and the tie holder. O owns all remaining chips.
-function stateIndex(xChips, oPriority) {
-  return 2 * xChips + oPriority;
-}
-
-function playerState(side, chips, priority) {
-  if (![side, priority].every((mark) => mark === "X" || mark === "O")) {
-    throw new Error("Use X or O for the player and tie holder");
-  }
-  if (!Number.isInteger(chips) || chips < 0 || chips > TOTAL_CHIPS) {
-    throw new Error("The balance must be a legal whole number of chips");
-  }
-  return stateIndex(
-    side === "X" ? chips : TOTAL_CHIPS - chips,
-    Number(priority === "O"),
+// Rotations and reflections have the same winning and drawing thresholds.
+const canonical = new Uint16Array(BOARD_COUNT);
+const boards = new Array(BOARD_COUNT);
+for (let code = 0; code < BOARD_COUNT; code++) {
+  const cells = POWERS.map((weight) => Math.floor(code / weight) % 3);
+  canonical[code] = Math.min(
+    ...CELL_WEIGHTS.map((weights) =>
+      weights.reduce((sum, weight, index) => sum + cells[index] * weight, 0),
+    ),
   );
+  if (canonical[code] !== code) continue;
+  const line = LINES.find(
+    ([a, b, c]) => cells[a] && cells[a] === cells[b] && cells[a] === cells[c],
+  );
+  const empty = CELL_ORDER.filter((index) => !cells[index]);
+  const result = line ? cells[line[0]] : empty.length ? null : 0;
+  boards[code] = { result, empty };
 }
 
-function auction(position, xChips, oPriority, columnHigh, columnSum) {
-  const oChips = TOTAL_CHIPS - xChips;
-  let guaranteedX = -2;
-  let bestRowSum = -Infinity;
-  let xBid = 0;
-  columnHigh.fill(-2);
-  columnSum.fill(0);
-  for (let i = 0; i <= xChips; i++) {
-    let rowLow = 2;
-    let rowSum = 0;
-    const xWins = position.afterX[stateIndex(xChips - i, oPriority)];
-    for (let j = 0; j <= oChips; j++) {
-      let payoff;
-      if (i === j) {
-        payoff = oPriority
-          ? position.afterO[stateIndex(xChips + j, 0)]
-          : position.afterX[stateIndex(xChips - i, 1)];
-      } else if (i > j) {
-        payoff = xWins;
-      } else {
-        payoff = position.afterO[stateIndex(xChips + j, oPriority)];
-      }
-      rowLow = Math.min(rowLow, payoff);
-      rowSum += payoff;
-      columnHigh[j] = Math.max(columnHigh[j], payoff);
-      columnSum[j] += payoff;
-    }
-    if (
-      rowLow > guaranteedX ||
-      (rowLow === guaranteedX && rowSum > bestRowSum)
-    ) {
-      guaranteedX = rowLow;
-      bestRowSum = rowSum;
-      xBid = i;
-    }
-  }
-  let guaranteedO = 2;
-  let bestColumnSum = Infinity;
-  let oBid = 0;
-  for (let j = 0; j <= oChips; j++) {
-    if (
-      columnHigh[j] < guaranteedO ||
-      (columnHigh[j] === guaranteedO && columnSum[j] < bestColumnSum)
-    ) {
-      guaranteedO = columnHigh[j];
-      bestColumnSum = columnSum[j];
-      oBid = j;
-    }
-  }
-  // A pure saddle certifies optimality even against mixed strategies.
-  // Fail loud if a rule change creates a matrix that needs a mixed solution.
-  if (guaranteedX !== guaranteedO)
-    throw new Error("Auction needs a mixed strategy");
-  const state = stateIndex(xChips, oPriority);
-  position.value[state] = guaranteedX;
-  position.xBid[state] = xBid;
-  position.oBid[state] = oBid;
+// Balances that achieve a target form an upper interval: extra chips preserve
+// the same bid and shrink the set of possible opposing bids.
+function canForce(chips, total, token, won, lost) {
+  const opponent = total - chips;
+  // For a lower opposing bid we pay our bid. Bidding zero skips this case.
+  const high = Math.min(chips, Math.max(0, chips - won[token]));
+  // For a higher opposing bid the smallest payment we could receive is bid+1.
+  // Matching the opponent's entire balance eliminates that case.
+  const low = Math.max(0, Math.min(opponent, lost[token] - chips - 1));
+  if (low > high) return false;
+  if (high > opponent) return true;
+  // A tie is possible throughout the remaining interval and passes the token.
+  return token ? low <= chips - won[0] : high >= lost[1] - chips;
 }
 
-function buildTable() {
-  const canonical = new Uint16Array(BOARD_COUNT);
-  const table = new Array(BOARD_COUNT);
-  const columnHigh = new Int8Array(TOTAL_CHIPS + 1);
-  const columnSum = new Int8Array(TOTAL_CHIPS + 1);
-  // Adding a mark increases the base-three code, but canonicalization can
-  // change that order. Bucket by empty cells so every child is solved first.
-  const buckets = Array.from({ length: 10 }, () => []);
-  for (let code = 0; code < BOARD_COUNT; code++) {
-    const cells = POWERS.map((p) => Math.floor(code / p) % 3);
-    canonical[code] = Math.min(
-      ...CELL_WEIGHTS.map((weights) =>
-        weights.reduce((sum, weight, cell) => sum + cells[cell] * weight, 0),
-      ),
-    );
-    if (canonical[code] !== code) continue;
-    const empty = CELL_ORDER.filter((i) => cells[i] === 0);
-    const win = LINES.find(
-      ([i, j, k]) => cells[i] && cells[i] === cells[j] && cells[j] === cells[k],
-    );
-    const value = new Int8Array(STATE_COUNT);
-    if (win || !empty.length) {
-      const result = win ? (cells[win[0]] === 1 ? 1 : -1) : 0;
-      value.fill(result);
-      table[code] = { value, terminal: true };
+function threshold(total, token, won, lost) {
+  let low = 0,
+    high = total + 1;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (canForce(mid, total, token, won, lost)) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+// Count responses meeting one target in O(1). Strictly lower bids all lead
+// to the same position. Strictly higher bids give us progressively more chips.
+function responses(bid, chips, opponent, token, { won, lost }) {
+  const lower = chips - bid >= won[token] ? Math.min(bid, opponent + 1) : 0;
+  const tie =
+    bid <= opponent && (token ? chips - bid >= won[0] : chips + bid >= lost[1]);
+  const firstHigher = Math.max(bid + 1, lost[token] - chips);
+  return lower + Number(tie) + Math.max(0, opponent - firstHigher + 1);
+}
+
+let lastSolver;
+export function solverFor(total) {
+  if (!Number.isSafeInteger(total) || total < 1)
+    throw Error("Invalid chip pool");
+  if (lastSolver?.total === total) return lastSolver;
+  const cache = new Map();
+  // digit is the player whose guarantee is measured. Every threshold pair is
+  // indexed by whether that player holds the token (0=no, 1=yes).
+  function targets(rawCode, digit, winOnly) {
+    const code = canonical[rawCode];
+    const key = (code * 2 + digit - 1) * 2 + Number(winOnly);
+    if (cache.has(key)) return cache.get(key);
+    const { result, empty } = boards[code];
+    let entry;
+    if (result !== null) {
+      const required =
+        result === digit || (!winOnly && result === 0) ? 0 : total + 1;
+      entry = { need: [required, required] };
     } else {
-      buckets[empty.length].push({ code, empty, value });
-    }
-  }
-  for (const bucket of buckets) {
-    for (const { code, empty, value } of bucket) {
-      const position = {
-        value,
-        terminal: false,
-        xBid: new Uint8Array(STATE_COUNT),
-        oBid: new Uint8Array(STATE_COUNT),
-        afterX: new Int8Array(STATE_COUNT).fill(-2),
-        afterO: new Int8Array(STATE_COUNT).fill(2),
+      const won = [total + 1, total + 1];
+      const lost = [0, 0];
+      for (const index of empty) {
+        const mine = targets(code + digit * POWERS[index], digit, winOnly).need;
+        const theirs = targets(
+          code + (3 - digit) * POWERS[index],
+          digit,
+          winOnly,
+        ).need;
+        for (let t = 0; t < 2; t++) {
+          won[t] = Math.min(won[t], mine[t]);
+          lost[t] = Math.max(lost[t], theirs[t]);
+        }
+      }
+      entry = {
+        won,
+        lost,
+        need: [threshold(total, 0, won, lost), threshold(total, 1, won, lost)],
       };
-      for (const i of empty) {
-        const xChild = table[canonical[code + POWERS[i]]].value;
-        const oChild = table[canonical[code + 2 * POWERS[i]]].value;
-        for (let s = 0; s < STATE_COUNT; s++) {
-          position.afterX[s] = Math.max(position.afterX[s], xChild[s]);
-          position.afterO[s] = Math.min(position.afterO[s], oChild[s]);
-        }
-      }
-      for (let chips = 0; chips <= TOTAL_CHIPS; chips++) {
-        for (let priority = 0; priority <= 1; priority++) {
-          auction(position, chips, priority, columnHigh, columnSum);
-        }
-      }
-      table[code] = position;
     }
-  }
-  return { canonical, table };
-}
-
-let solution;
-function positionAt(code) {
-  solution ??= buildTable();
-  return solution.table[solution.canonical[code]];
-}
-
-// Minimax utility from side's perspective, before bids are submitted.
-export function positionValue(board, side, chips, priority) {
-  const state = playerState(side, chips, priority);
-  const value = positionAt(encode(board)).value[state];
-  return side === "X" ? value : value === 0 ? 0 : -value;
-}
-
-export function chooseBid(board, side, chips, priority) {
-  const state = playerState(side, chips, priority);
-  const position = positionAt(encode(board));
-  if (position.terminal) throw new Error("The game has ended");
-  return (side === "X" ? position.xBid : position.oBid)[state];
-}
-
-// Balance and tie holder are the ones AFTER settling the current auction.
-export function chooseMove(board, side, chips, priority) {
-  const state = playerState(side, chips, priority);
-  const code = encode(board);
-  if (positionAt(code).terminal) throw new Error("The game has ended");
-  const digit = side === "X" ? 1 : 2;
-  const sign = side === "X" ? 1 : -1;
-  let bestCell = -1;
-  let bestValue = -2;
-  let bestFlexibility = -Infinity;
-  for (const i of CELL_ORDER) {
-    if (board[i] !== null) continue;
-    const child = positionAt(code + digit * POWERS[i]);
-    const value = child.value[state] * sign;
-    if (child.terminal && value === 1) return i;
-    // Among equally safe squares, prefer the board with better outcomes
-    // across balance splits under the current tie holder.
-    let flexibility = 0;
-    for (let s = state % 2; s < STATE_COUNT; s += 2)
-      flexibility += child.value[s] * sign;
+    // When both perspectives are available, their guarantees must exactly
+    // partition all balances: my forced win versus their forced non-loss.
+    const mirror = cache.get(
+      (code * 2 + (3 - digit) - 1) * 2 + Number(!winOnly),
+    );
     if (
-      value > bestValue ||
-      (value === bestValue && flexibility > bestFlexibility)
-    ) {
-      bestCell = i;
-      bestValue = value;
-      bestFlexibility = flexibility;
-    }
+      mirror &&
+      entry.need.some((n, t) => n + mirror.need[1 - t] !== total + 1)
+    )
+      throw Error("Pure bidding bounds disagree");
+    cache.set(key, entry);
+    return entry;
   }
-  return bestCell;
+  function parameters(side, chips, priority) {
+    if (
+      ![side, priority].every((s) => s === "X" || s === "O") ||
+      !Number.isInteger(chips) ||
+      chips < 0 ||
+      chips > total
+    )
+      throw Error("Invalid player state");
+    return { digit: side === "X" ? 1 : 2, token: Number(side === priority) };
+  }
+  function value(code, digit, chips, token) {
+    return chips >= targets(code, digit, true).need[token]
+      ? 1
+      : chips >= targets(code, digit, false).need[token]
+        ? 0
+        : -1;
+  }
+  function positionValue(board, side, chips, priority) {
+    const { digit, token } = parameters(side, chips, priority);
+    return value(encode(board), digit, chips, token);
+  }
+  function chooseBid(board, side, chips, priority) {
+    const { digit, token } = parameters(side, chips, priority);
+    const code = encode(board),
+      position = boards[canonical[code]];
+    if (position.result !== null) throw Error("The game has ended");
+    const opponent = total - chips;
+    const winningSquare = CELL_ORDER.some(
+      (i) =>
+        board[i] === null &&
+        boards[canonical[code + digit * POWERS[i]]].result === digit,
+    );
+    const clinch = opponent + (token ? 0 : 1);
+    if (winningSquare && chips >= clinch) return clinch;
+    const win = targets(code, digit, true),
+      safe = targets(code, digit, false);
+    let best = 0,
+      bestGuarantee = -2,
+      bestFinishes = -1,
+      bestSum = -1;
+    for (let bid = 0; bid <= chips; bid++) {
+      const wins = responses(bid, chips, opponent, token, win);
+      const nonlosses = responses(bid, chips, opponent, token, safe);
+      const guarantee =
+        wins === opponent + 1 ? 1 : nonlosses === opponent + 1 ? 0 : -1;
+      const finishes = winningSquare ? Math.min(opponent + 1, bid + token) : 0;
+      const sum = wins + nonlosses;
+      if (
+        guarantee > bestGuarantee ||
+        (guarantee === bestGuarantee &&
+          (finishes > bestFinishes ||
+            (finishes === bestFinishes && sum > bestSum)))
+      ) {
+        best = bid;
+        bestGuarantee = guarantee;
+        bestFinishes = finishes;
+        bestSum = sum;
+      }
+    }
+    return best;
+  }
+  function chooseMove(board, side, chips, priority) {
+    const { digit, token } = parameters(side, chips, priority);
+    const code = encode(board);
+    if (boards[canonical[code]].result !== null)
+      throw Error("The game has ended");
+    let best = -1,
+      bestValue = -2,
+      bestCost = Infinity;
+    for (const i of CELL_ORDER) {
+      if (board[i] !== null) continue;
+      const child = code + digit * POWERS[i];
+      if (boards[canonical[child]].result === digit) return i;
+      const score = value(child, digit, chips, token);
+      const cost =
+        targets(child, digit, true).need[token] +
+        targets(child, digit, false).need[token];
+      if (score > bestValue || (score === bestValue && cost < bestCost)) {
+        best = i;
+        bestValue = score;
+        bestCost = cost;
+      }
+    }
+    return best;
+  }
+  lastSolver = { total, positionValue, chooseBid, chooseMove };
+  return lastSolver;
 }

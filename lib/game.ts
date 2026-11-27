@@ -1,3 +1,13 @@
+export const DEFAULT_STACK = 100;
+export const MAX_STACK = 1000;
+export function validStack(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_STACK
+  );
+}
 export type Side = "X" | "O";
 export type Score = Record<Side, number>;
 export type Round = { bids: Score; winner: Side; cell: number | null };
@@ -15,10 +25,14 @@ export type Game = {
 export function opponent(side: Side): Side {
   return side === "X" ? "O" : "X";
 }
-export function newGame(priority: Side): Game {
+export function chipPool(game: { chips: Score }) {
+  return game.chips.X + game.chips.O;
+}
+export function newGame(priority: Side, stack = DEFAULT_STACK): Game {
+  if (!validStack(stack)) throw Error("Invalid starting chips.");
   return {
     board: Array(9).fill(null),
-    chips: { X: 10, O: 10 },
+    chips: { X: stack, O: stack },
     priority,
     bids: { X: null, O: null },
     turn: null,

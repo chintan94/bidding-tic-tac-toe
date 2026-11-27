@@ -16,10 +16,15 @@ import {
   Minus,
   Plus,
   Users,
+  Settings,
   X as Close,
 } from "lucide-react";
 import {
   bid,
+  chipPool,
+  DEFAULT_STACK,
+  MAX_STACK,
+  validStack,
   move,
   newGame,
   opponent,
@@ -29,7 +34,7 @@ import {
   type Side,
   type View,
 } from "@/lib/game";
-import { chooseBid, chooseMove } from "@/solver/bot.mjs";
+import { solverFor } from "@/solver/bot.mjs";
 
 type Room = {
   code: string;
@@ -40,12 +45,12 @@ type Room = {
   joined: boolean;
   game: View;
 };
-type Modal = "rules" | "room" | "leave" | null;
+type Modal = "settings" | "rules" | "room" | "leave" | null;
 const source = "https://github.com/chintan94/bidding-tic-tac-toe";
-const steps = [
+const steps = (stack: number) => [
   {
     icon: Coins,
-    title: "Start with 10 chips",
+    title: `Start with ${stack} ${stack === 1 ? "chip" : "chips"}`,
     text: "Both players get the same stack. Your chips buy chances to mark the board.",
   },
   {
@@ -62,11 +67,17 @@ const steps = [
 function Mark({ side }: { side: Side }) {
   return <span aria-hidden="true" className={"mark mark-" + side} />;
 }
-function Rules({ detailed = false }: { detailed?: boolean }) {
+function Rules({
+  stack,
+  detailed = false,
+}: {
+  stack: number;
+  detailed?: boolean;
+}) {
   return (
     <>
       <div className="steps">
-        {steps.map(({ icon: Icon, title, text }) => (
+        {steps(stack).map(({ icon: Icon, title, text }) => (
           <section className="step" key={title}>
             <span className="step-icon">
               <Icon size={24} strokeWidth={1.8} />
@@ -161,6 +172,8 @@ async function requestRoom(
 }
 export default function Home() {
   const [modal, setModal] = useState<Modal>(null);
+  const [stack, setStack] = useState(DEFAULT_STACK);
+  const [draftStack, setDraftStack] = useState(String(DEFAULT_STACK));
   const [solo, setSolo] = useState<Game | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const [code, setCode] = useState("");
@@ -181,6 +194,12 @@ export default function Home() {
   const roomTicket = useRef(0);
 
   useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem("bid-line-starting-chips"));
+      if (validStack(saved)) setStack(saved);
+    } catch {
+      /* Browser storage is optional. */
+    }
     const invite = new URLSearchParams(window.location.search)
       .get("room")
       ?.toUpperCase();
@@ -227,13 +246,22 @@ export default function Home() {
     if (solo?.turn !== "O") return;
     const timer = setTimeout(() => {
       const next = structuredClone(solo);
-      move(next, "O", chooseMove(next.board, "O", next.chips.O, next.priority));
+      move(
+        next,
+        "O",
+        solverFor(chipPool(next)).chooseMove(
+          next.board,
+          "O",
+          next.chips.O,
+          next.priority,
+        ),
+      );
       setSolo(next);
     }, 800);
     return () => clearTimeout(timer);
   }, [solo]);
   useEffect(() => {
-    setAmount(Math.min(1, game?.chips[side] ?? 10));
+    setAmount(Math.min(1, game?.chips[side] ?? DEFAULT_STACK));
   }, [placed, currentCode, room?.match, side]); // Reset stake only for a new auction.
   useEffect(() => {
     if (!copied) return;
@@ -241,11 +269,12 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, [copied]);
   function open(which: Modal) {
+    if (which === "settings") setDraftStack(String(stack));
     setError("");
     setModal(which);
   }
   function startSolo() {
-    setSolo(newGame(randomSide()));
+    setSolo(newGame(randomSide(), stack));
     setRoom(null);
     setError("");
     setAmount(1);
@@ -293,7 +322,12 @@ export default function Home() {
       return;
     }
     const next = structuredClone(solo);
-    const botBid = chooseBid(next.board, "O", next.chips.O, next.priority);
+    const botBid = solverFor(chipPool(next)).chooseBid(
+      next.board,
+      "O",
+      next.chips.O,
+      next.priority,
+    );
     bid(next, "O", botBid);
     bid(next, "X", amount);
     setSolo(next);
@@ -317,7 +351,7 @@ export default function Home() {
       setError("Share the six-character room code with your opponent.");
     }
   }
-  const bidMax = game?.chips[side] ?? 10;
+  const bidMax = game?.chips[side] ?? DEFAULT_STACK;
   const stake = Math.min(bidMax, amount);
   return (
     <div className="shell">
@@ -335,9 +369,18 @@ export default function Home() {
             </span>
             Bid <span className="amp">&amp;</span> Line
           </button>
-          <button className="help" onClick={() => open("rules")}>
-            <BookOpen size={18} /> How to play
-          </button>
+          <nav className="header-actions" aria-label="Game options">
+            <button
+              className="help settings-btn"
+              aria-label="Settings"
+              onClick={() => open("settings")}
+            >
+              <Settings size={18} /> <span>Settings</span>
+            </button>
+            <button className="help" onClick={() => open("rules")}>
+              <BookOpen size={18} /> How to play
+            </button>
+          </nav>
         </div>
       </header>
       <main>
@@ -384,7 +427,7 @@ export default function Home() {
                   Full rules <ArrowRight size={16} />
                 </button>
               </div>
-              <Rules />
+              <Rules stack={stack} />
             </section>
           </>
         ) : (
@@ -620,20 +663,67 @@ export default function Home() {
           Source on GitHub ↗
         </a>
       </footer>
+      {modal === "settings" && (
+        <Dialog title="Game settings" close={() => open(null)}>
+          <form
+            className="settings-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const nextStack = Number(draftStack);
+              if (!validStack(nextStack)) return;
+              setStack(nextStack);
+              try {
+                localStorage.setItem(
+                  "bid-line-starting-chips",
+                  String(nextStack),
+                );
+              } catch {
+                /* Use the setting for this visit. */
+              }
+              open(null);
+            }}
+          >
+            <label htmlFor="starting-chips">Starting chips per player</label>
+            <input
+              id="starting-chips"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max={MAX_STACK}
+              step="1"
+              required
+              value={draftStack}
+              onChange={(e) => setDraftStack(e.target.value)}
+              aria-describedby="stack-hint"
+            />
+            <p id="stack-hint">
+              Choose 1–1,000 chips. Applies to your next bot match or a new room
+              you host.
+            </p>
+            <button
+              className="btn primary wide"
+              disabled={!validStack(Number(draftStack))}
+            >
+              Save settings
+            </button>
+          </form>
+        </Dialog>
+      )}
       {modal === "rules" && (
         <Dialog title="How to play" close={() => open(null)}>
-          <Rules detailed />
+          <Rules stack={game ? chipPool(game) / 2 : stack} detailed />
         </Dialog>
       )}
       {modal === "room" && (
         <Dialog title="Play a friend" close={() => open(null)}>
           <p>
-            Create a table and send the invite, or take a seat with a room code.
+            Create a table with {stack} {stack === 1 ? "chip" : "chips"} per
+            player and send the invite, or take a seat with a room code.
           </p>
           <button
             className="btn primary wide"
             disabled={busy}
-            onClick={() => remote("create")}
+            onClick={() => remote("create", { startingChips: stack })}
           >
             <Users size={19} /> Create a room <ArrowRight size={17} />
           </button>

@@ -1,6 +1,10 @@
 import { env } from "cloudflare:workers";
 import {
   bid,
+  chipPool,
+  DEFAULT_STACK,
+  MAX_STACK,
+  validStack,
   move,
   newGame,
   randomSide,
@@ -59,11 +63,24 @@ export async function POST(request: Request) {
     return json({ error: "Invalid room request." }, 400);
   const { action, code } = body;
   if (action === "create") {
+    const stack =
+      body.startingChips === undefined ? DEFAULT_STACK : body.startingChips;
+    if (!validStack(stack))
+      return json(
+        {
+          error: `Choose a whole number from 1 to ${MAX_STACK} for the starting chips.`,
+        },
+        400,
+      );
     await db
       .prepare("DELETE FROM rooms WHERE expires < ?")
       .bind(Date.now())
       .run();
-    const state: Match = { game: newGame(randomSide()), match: 1, again: [] };
+    const state: Match = {
+      game: newGame(randomSide(), stack),
+      match: 1,
+      again: [],
+    };
     const game = JSON.stringify(state);
     for (let i = 0; i < 4; i++) {
       const code = Array.from(
@@ -121,7 +138,7 @@ export async function POST(request: Request) {
       if (action === "again" && g.result) {
         if (!state.again.includes(side)) state.again.push(side);
         if (state.again.length === 2) {
-          state.game = newGame(randomSide());
+          state.game = newGame(randomSide(), chipPool(g) / 2);
           state.match++;
           state.again = [];
         }

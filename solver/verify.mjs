@@ -1,6 +1,9 @@
 // Independent certificate checker. Run with node solver/verify.mjs.
 import assert from "node:assert/strict";
-import { chooseBid, chooseMove, positionValue, TOTAL_CHIPS } from "./bot.mjs";
+import { solverFor } from "./bot.mjs";
+const starting = Number(process.argv[2] || 100);
+const TOTAL_CHIPS = 2 * starting;
+const { chooseBid, chooseMove, positionValue } = solverFor(TOTAL_CHIPS);
 
 const sides = ["X", "O"];
 const opposite = (side) => (side === "X" ? "O" : "X");
@@ -124,9 +127,10 @@ for (const board of positions) {
     }
   }
 }
-assert.equal(auctions, 66_444);
-for (const priority of sides)
-  assert.equal(positionValue(Array(9).fill(null), "X", 10, priority), 0);
+assert.equal(auctions, 1582 * (TOTAL_CHIPS + 1) * 2);
+const openings = sides.map((priority) =>
+  positionValue(Array(9).fill(null), "X", starting, priority),
+);
 console.log(
-  `Verified ${auctions.toLocaleString("en-US")} auctions and ${placements.toLocaleString("en-US")} placement policies. Maximum saddle gap: ${maximumGap}. Both openings have value 0.`,
+  `Verified ${auctions} auctions and ${placements} placements with ${starting} chips each. Max saddle gap: ${maximumGap}. Opening values: ${openings}.`,
 );
