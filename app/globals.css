@@ -852,3 +852,35 @@ details p {
   .match-feedback { grid-template-columns: 1fr; gap: 20px; }
   .feedback-form { border-left: 0; border-top: 1px solid var(--line); padding: 18px 0 0; }
 }
+
+.topbar {
+  gap: clamp(16px, 4vw, 54px);
+  justify-content: flex-start;
+}
+.topbar .brand { text-decoration: none; }
+.topbar .header-actions { margin-left: auto; }
+.site-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 20px;
+  font-weight: 650;
+  font-size: 15px;
+}
+.site-tabs > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  padding: 3px 2px 0;
+}
+.site-tabs a:hover { color: var(--blue); }
+.site-tabs [aria-current] {
+  color: var(--blue);
+  border-color: currentColor;
+}
+@media (max-width: 650px) {
+  .topbar { flex-wrap: wrap; height: auto; gap: 0; padding-top: 12px; }
+  .site-tabs { order: 1; width: 100%; margin-top: 4px; }
+  .site-tabs > * { min-height: 40px; }
+}

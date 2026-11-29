@@ -35,6 +35,7 @@ import {
   type View,
 } from "@/lib/game";
 import Image from "next/image";
+import SiteHeader from "./site-header";
 import MatchFeedback from "./match-feedback";
 import { solverFor } from "@/solver/bot.mjs";
 
@@ -405,34 +406,20 @@ export default function Home() {
   }
   return (
     <div className="shell">
-      <header>
-        <div className="topbar">
+      <SiteHeader onHome={() => (game ? open("leave") : lobby())} atTable={!!game}>
+        <nav className="header-actions" aria-label="Game options">
           <button
-            className="brand"
-            aria-label="Bid and Line home"
-            onClick={() => (game ? open("leave") : lobby())}
+            className="help settings-btn"
+            aria-label="Settings"
+            onClick={() => open("settings")}
           >
-            <span className="brand-icon">
-              <i />
-              <i />
-              <i />
-            </span>
-            Bid <span className="amp">&amp;</span> Line
+            <Settings size={18} /> <span>Settings</span>
           </button>
-          <nav className="header-actions" aria-label="Game options">
-            <button
-              className="help settings-btn"
-              aria-label="Settings"
-              onClick={() => open("settings")}
-            >
-              <Settings size={18} /> <span>Settings</span>
-            </button>
-            <button className="help" onClick={() => open("rules")}>
-              <BookOpen size={18} /> How to play
-            </button>
-          </nav>
-        </div>
-      </header>
+          <button className="help" onClick={() => open("rules")}>
+            <BookOpen size={18} /> How to play
+          </button>
+        </nav>
+      </SiteHeader>
       <main>
         {!game ? (
           <>
