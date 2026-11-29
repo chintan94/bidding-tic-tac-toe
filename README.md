@@ -68,7 +68,7 @@ To read submissions, open the [private Vercel store](https://vercel.com/chintan9
 
 ## Local move archive and public game count
 
-Since November 29, 2026, the game queues a private snapshot after each solo auction and placement and each accepted bid or placement in a friend room. Each snapshot has a random match ID, mode, starting stack, initial tie holder, auction bids, winners, chosen squares, result so far, and server receipt time. A rematch gets a new ID. The move archive excludes names, IP addresses, room codes and seat credentials. Page-view analytics and voluntary feedback are separate.
+Since November 29, 2026, the game queues a private snapshot after each solo auction and placement and each accepted bid or placement in a friend room. Each snapshot has a random match ID, mode, starting stack, initial tie holder, auction bids, winners, chosen squares, result so far, and server receipt time. A rematch gets a new ID. The move archive excludes names, IP addresses, location, device information, room codes and seat credentials. Players can submit feedback separately.
 
 The hourly Codex collector on the owner's Mac runs `node scripts/collect-games.mjs` from this checkout. It uses the private signing key in `.data/archive-key.pem` to fetch queued snapshots over HTTPS. It commits them to `.data/match-history.sqlite`, publishes the number of distinct finished games, then acknowledges those snapshots for deletion from the private Blob store. If the Mac is asleep or offline, queued data waits for the next successful collection. The homepage shows the most recently published total. Older games have no comprehensive history.
 
