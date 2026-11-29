@@ -884,3 +884,12 @@ details p {
   .site-tabs { order: 1; width: 100%; margin-top: 4px; }
   .site-tabs > * { min-height: 40px; }
 }
+
+.game-count {
+  margin: 16px 0 0;
+  color: #535850;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.game-count strong { color: var(--ink); }
+.game-count span { white-space: nowrap; }

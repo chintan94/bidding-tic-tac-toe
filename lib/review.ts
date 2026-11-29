@@ -6,12 +6,16 @@ export function initialToken(game: Game) {
   );
 }
 
-export function replay(stack: number, token: Side, rounds: Round[]) {
+export function replay(stack: number, token: Side, rounds: Round[], allowPending = false) {
   const game = newGame(token, stack);
   for (const round of rounds) {
     bid(game, "X", round.bids.X);
     bid(game, "O", round.bids.O);
-    if (round.cell === null) throw Error("Incomplete auction.");
+    if (round.winner !== game.turn) throw Error("Invalid auction winner.");
+    if (round.cell === null) {
+      if (allowPending && round === rounds.at(-1)) break;
+      throw Error("Incomplete auction.");
+    }
     move(game, round.winner, round.cell);
   }
   return game;

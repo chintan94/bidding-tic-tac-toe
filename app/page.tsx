@@ -34,6 +34,7 @@ import {
   type Side,
   type View,
 } from "@/lib/game";
+import { logSolo, retrySoloLogs } from "@/lib/solo-log";
 import Image from "next/image";
 import SiteHeader from "./site-header";
 import MatchFeedback from "./match-feedback";
@@ -104,6 +105,11 @@ function Rules({
             Yes. Bid any whole number from zero to your balance. Only the winner
             pays. If the board fills without a line of three, the game is a
             draw.
+          </p>
+          <h3>What gets recorded?</h3>
+          <p>
+            We save bids and board moves under a random game ID, including for
+            unfinished games. The public counter includes wins and draws.
           </p>
         </div>
       )}
@@ -237,6 +243,8 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const [network, setNetwork] = useState("");
+  const soloId = useRef("");
+  const [total, setTotal] = useState<number | null>(null);
   const currentCode = room?.code;
   const game = solo ? view(solo) : room?.game;
   const side = room?.side ?? "X";
@@ -247,6 +255,34 @@ export default function Home() {
   const placed = game?.board.filter(Boolean).length ?? 0;
   const last = game?.history.at(-1);
   const roomTicket = useRef(0);
+
+  useEffect(() => {
+    retrySoloLogs();
+    const timer = setInterval(retrySoloLogs, 30000);
+    window.addEventListener("online", retrySoloLogs);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", retrySoloLogs);
+    };
+  }, []);
+
+  const inLobby = !game;
+  useEffect(() => {
+    if (!inLobby) return;
+    let active = true;
+    async function refresh() {
+      try {
+        const response = await fetch("/api/games");
+        if (response.ok) {
+          const { total } = await response.json();
+          if (active && Number.isSafeInteger(total)) setTotal(total);
+        }
+      } catch { /* Keep the last known count while offline. */ }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [inLobby]);
 
   useEffect(() => {
     try {
@@ -313,6 +349,7 @@ export default function Home() {
           next.priority,
         ),
       );
+      logSolo(soloId.current, next);
       setSolo(next);
     }, 800);
     return () => clearTimeout(timer);
@@ -328,6 +365,7 @@ export default function Home() {
     setModal(which);
   }
   function startSolo() {
+    soloId.current = crypto.randomUUID();
     setSolo(newGame(randomSide(), stack));
     setRoom(null);
     setError("");
@@ -383,6 +421,7 @@ export default function Home() {
     );
     bid(next, "O", botBid);
     bid(next, "X", amount);
+    logSolo(soloId.current, next);
     setSolo(next);
   }
   function place(cell: number) {
@@ -392,6 +431,7 @@ export default function Home() {
     }
     const next = structuredClone(solo);
     move(next, "X", cell);
+    logSolo(soloId.current, next);
     setSolo(next);
   }
   async function copyLink() {
@@ -448,6 +488,12 @@ export default function Home() {
                     <Users size={20} /> Play a friend
                   </button>
                 </div>
+                {total !== null && (
+                  <p className="game-count">
+                    <strong>{total.toLocaleString("en-US")}</strong> {total === 1 ? "game" : "games"} completed
+                    <span> · Since Nov 29, 2026 · Updated hourly</span>
+                  </p>
+                )}
               </div>
               <div className="hero-image">
                 <Image

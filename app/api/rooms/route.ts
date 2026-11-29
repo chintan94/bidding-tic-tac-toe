@@ -1,3 +1,4 @@
+import { logProgress } from "@/lib/game-log";
 import { readRecord, writeRecord } from "@/lib/storage";
 import {
   bid,
@@ -13,7 +14,7 @@ import {
   type Side,
 } from "@/lib/game";
 
-type Match = { game: Game; match: number; again: Side[] };
+type Match = { game: Game; match: number; again: Side[]; id?: string; needsLog?: boolean };
 type Room = {
   code: string;
   host: string;
@@ -136,6 +137,12 @@ async function handleRoom(request: Request) {
           },
           403,
         );
+      if (state.needsLog && state.id) {
+        await logProgress("friend", state.id, state.game);
+        delete state.needsLog;
+        if (action === "sync" || action === "join")
+          await writeRecord(path, room, stored.tag, 1);
+      }
       if (action === "sync" || action === "join") return snapshot(room, side);
       if (!room.guest || body.match !== state.match)
         return json({ error: "The table has changed. Try again." }, 409);
@@ -144,6 +151,7 @@ async function handleRoom(request: Request) {
         if (!state.again.includes(side)) state.again.push(side);
         if (state.again.length === 2) {
           state.game = newGame(randomSide(), chipPool(g) / 2);
+          state.id = crypto.randomUUID();
           state.match++;
           state.again = [];
         }
@@ -156,6 +164,8 @@ async function handleRoom(request: Request) {
           else if (action === "move" && typeof body.cell === "number")
             move(g, side, body.cell);
           else return json({ error: "Unknown table action." }, 400);
+          state.id ??= crypto.randomUUID();
+          state.needsLog = true;
         } catch (error) {
           return json({ error: (error as Error).message }, 409);
         }
@@ -163,8 +173,21 @@ async function handleRoom(request: Request) {
     }
     room.version++;
     room.expires = Date.now() + lifetime;
-    if (await writeRecord(path, room, stored.tag, 1))
+    const tag = await writeRecord(path, room, stored.tag, 1);
+    if (tag) {
+      if (state.needsLog && state.id) {
+        // The room commit selects the winning action. Its pending flag also
+        // lets the next sync recover a snapshot after a storage interruption.
+        try {
+          await logProgress("friend", state.id, state.game);
+          delete state.needsLog;
+          await writeRecord(path, room, tag, 1);
+        } catch {
+          console.error("Room move archive pending");
+        }
+      }
       return snapshot(room, side);
+    }
   }
   return json({ error: "The table is busy. Please try again." }, 409);
 }

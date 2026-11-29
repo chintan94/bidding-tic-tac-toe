@@ -1,4 +1,4 @@
-import { BlobPreconditionFailedError, get, put } from "@vercel/blob";
+import { BlobPreconditionFailedError, del, get, list, put } from "@vercel/blob";
 import { mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
@@ -60,22 +60,45 @@ export async function writeRecord(
             "INSERT OR IGNORE INTO records(path, body, tag, expires) VALUES(?,?,?,?)",
           )
           .run(path, body, nextTag, expires);
-    return saved.changes === 1;
+    return saved.changes === 1 ? nextTag : null;
   }
   try {
-    await put(prefix + path, body, {
+    const blob = await put(prefix + path, body, {
       access: "private",
       contentType: "application/json",
       allowOverwrite: !!tag,
       ifMatch: tag,
       ttlDays,
     });
-    return true;
+    return blob.etag;
   } catch (error) {
-    if (error instanceof BlobPreconditionFailedError) return false;
+    if (error instanceof BlobPreconditionFailedError) return null;
     // Blob also rejects creates at an existing path. Confirm existence before
     // treating an ambiguous write response as a collision or a retried submit.
-    if (!tag && (await readRecord(path))) return false;
+    if (!tag && (await readRecord(path))) return null;
     throw error;
+  }
+}
+
+const queue = "move-queue/";
+
+export async function queuedPaths(limit: number): Promise<string[]> {
+  if (!hosted) {
+    return localStore().prepare("SELECT path FROM records WHERE path GLOB 'move-queue/*' ORDER BY path LIMIT ?")
+      .all(limit).map(row => String(row.path));
+  }
+  const page = await list({ prefix: prefix + queue, limit });
+  return page.blobs.map(blob => blob.pathname.slice(prefix.length));
+}
+
+export async function acknowledgePaths(paths: string[]) {
+  if (!paths.length) return;
+  if (paths.some(path => !/^move-queue\/(solo|friend)\/[a-f0-9-]{36}\/\d{1,2}\.json$/.test(path)))
+    throw Error("Invalid archive path.");
+  if (hosted) {
+    await del(paths.map(path => prefix + path));
+  } else {
+    const remove = localStore().prepare("DELETE FROM records WHERE path = ?");
+    for (const path of paths) remove.run(path);
   }
 }

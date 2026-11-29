@@ -1,31 +1,12 @@
 import { z } from "zod";
-import { MAX_STACK } from "@/lib/game";
+import { completedSolo } from "@/lib/game-schema";
 import { replay } from "@/lib/review";
 import { writeRecord } from "@/lib/storage";
 
-const side = z.enum(["X", "O"]);
-const chips = z
-  .number()
-  .int()
-  .min(0)
-  .max(MAX_STACK * 2);
-const submission = z.object({
-  id: z.string().uuid(),
+const submission = completedSolo.extend({
   topic: z.enum(["Enjoyed it", "Confusing", "Found a bug"]).nullable(),
   comment: z.string().trim().max(1000),
   auction: z.number().int().min(0).max(9),
-  stack: z.number().int().min(1).max(MAX_STACK),
-  token: side,
-  rounds: z
-    .array(
-      z.object({
-        bids: z.object({ X: chips, O: chips }),
-        winner: side,
-        cell: z.number().int().min(0).max(8),
-      }),
-    )
-    .min(3)
-    .max(9),
 });
 const invalid = () =>
   Response.json(
