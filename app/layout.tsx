@@ -1,3 +1,4 @@
+import { SiteAnalytics } from "./site-analytics";
 import type { Metadata } from "next";
 import "./globals.css";
 export const metadata: Metadata = {
@@ -13,7 +14,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <SiteAnalytics />
+      </body>
     </html>
   );
 }
