@@ -17,7 +17,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
-  if (origin && URL.parse(origin)?.host !== request.headers.get("host"))
+  const expectedHost = (
+    request.headers.get("x-forwarded-host") || request.headers.get("host") || ""
+  )
+    .split(",")[0]
+    .trim();
+  if (origin && URL.parse(origin)?.host !== expectedHost)
     return new Response(null, { status: 403 });
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return new Response(null, { status: 415 });

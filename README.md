@@ -92,6 +92,28 @@ npm run dev
 
 Open the address printed by Next.js. Use a separate browser profile to test a friend's seat. Solo matches run in the browser. Local room state and submitted feedback persist in `.data/game.sqlite`. To read local submissions, query `SELECT body FROM records WHERE path LIKE 'feedback/%'`.
 
-## Hosting
+## Hosting and architecture
 
-Vercel builds the Next.js application from the GitHub repository. The room and feedback endpoints use a connected private Vercel Blob store with `BLOB_STORE_ID` and Vercel OIDC authentication. Room updates use conditional writes and rooms close after 24 hours of inactivity. A room invite contains only its code. Refreshing the same tab preserves its seat.
+Bid & Line runs on **Render** (not Vercel) as a single Node.js web service defined in `render.yaml`.
+
+```mermaid
+flowchart LR
+  P1[Player X Browser] <-- "WebSocket /ws/rooms\n+ POST /api/rooms" --> S[Render Web Service\nserver.mjs: Next.js + ws]
+  P2[Player O Browser] <-- "WebSocket /ws/rooms\n+ POST /api/rooms" --> S
+  S <--> M[(In-Memory RoomHub\nActive Rooms + Per-Room Locks)]
+  S <--> D[(Render Persistent Disk\n/var/data/game.sqlite WAL)]
+  C[Hourly Collector\nscripts/collect-games.mjs] -- "Ed25519 Signed\nPOST /api/archive" --> S
+```
+
+### Storage and persistence
+
+- **Ephemeral active rooms**: Held in memory in `lib/room-hub.mjs` with per-room async locking and instant WebSocket push synchronization (`/ws/rooms`). Every mutation writes through to SQLite so active rooms recover seamlessly across Render deploys and restarts within their 24-hour inactivity TTL.
+- **Durable history and feedback**: `move-queue/*` snapshots, `feedback/*` submissions, and `stats/games.json` are stored in SQLite WAL (`${DATA_DIR}/game.sqlite`, mounted at `/var/data` on Render Persistent Disk). There is zero Vercel Blob usage and zero continuous polling.
+- **Local collector**: Point `ARCHIVE_ENDPOINT` at the Render URL (`https://bidding-tic-tac-toe.onrender.com/api/archive` by default) to drain `move-queue/*` into `.data/match-history.sqlite`.
+
+### Deployment and cost controls
+
+- **Plan**: Render Web Service (`starter`, ~$7/mo) + 1 GB Persistent Disk (`$0.25/mo`), covered by Render startup credits (~$7.25/mo total, $0 out-of-pocket).
+- **Deploy**: Connect the GitHub repo as a Render Blueprint (`render.yaml`). Health check runs at `GET /health`.
+- **Monitoring**: Watch Render billing/credit balance and disk usage (SQLite stays well under 100 MB; expired rooms are swept every 5 minutes).
+- **Rollback**: Re-pointing traffic or keeping the previous deployment live until Render health checks and multiplayer smoke tests pass provides an instant rollback path.

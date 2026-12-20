@@ -1,0 +1,23 @@
+# Render Blueprint for Bid & Line (bidding-tic-tac-toe)
+# Single Node.js web service serving Next.js + WebSockets (/ws/rooms)
+# with a 1 GB Persistent Disk for SQLite WAL durability.
+services:
+  - type: web
+    name: bidding-tic-tac-toe
+    runtime: node
+    region: virginia
+    plan: starter
+    numInstances: 1
+    autoDeployTrigger: commit
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: bidding-ttt-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
