@@ -101,13 +101,14 @@ async function handleRoom(request: Request) {
   }
 
   return hub.withRoomLock(code, async () => {
-    const room = hub.getRoom(code);
-    if (!room) {
+    const existing = hub.getRoom(code);
+    if (!existing) {
       return json(
         { error: "This room has expired or the code is incorrect." },
         404,
       );
     }
+    const room = structuredClone(existing);
 
     const state = room.state;
     let side: Side | null =
