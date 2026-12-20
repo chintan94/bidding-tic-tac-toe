@@ -6,7 +6,6 @@ services:
     name: bidding-tic-tac-toe
     runtime: node
     region: virginia
-    branch: main
     plan: starter
     numInstances: 1
     autoDeployTrigger: commit
