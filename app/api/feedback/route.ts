@@ -18,7 +18,12 @@ export async function POST(request: Request) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return invalid();
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin)
+  const expectedHost = (
+    request.headers.get("x-forwarded-host") || request.headers.get("host") || ""
+  )
+    .split(",")[0]
+    .trim();
+  if (origin && URL.parse(origin)?.host !== expectedHost)
     return Response.json(
       { error: "Open the game to send feedback." },
       { status: 403 },

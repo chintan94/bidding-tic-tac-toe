@@ -1,104 +1,50 @@
-import { BlobPreconditionFailedError, del, get, list, put } from "@vercel/blob";
-import { mkdirSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import {
+  acknowledgePaths as sqliteAcknowledgePaths,
+  checkpointDatabase as sqliteCheckpointDatabase,
+  closeDatabase as sqliteCloseDatabase,
+  deleteRecordSync,
+  getDatabasePath,
+  pruneExpiredRecords,
+  queuedPaths as sqliteQueuedPaths,
+  readRecord as sqliteReadRecord,
+  upsertRecordSync,
+  writeRecord as sqliteWriteRecord,
+} from "./sqlite-store.mjs";
 
-const hosted = !!(
-  process.env.VERCEL ||
-  process.env.BLOB_STORE_ID ||
-  process.env.BLOB_READ_WRITE_TOKEN
-);
-const prefix = process.env.VERCEL_ENV === "preview" ? "preview/" : "";
-let local: DatabaseSync | undefined;
-function localStore() {
-  if (!local) {
-    mkdirSync(".data", { recursive: true });
-    local = new DatabaseSync(".data/game.sqlite");
-    local.exec(
-      "CREATE TABLE IF NOT EXISTS records (path TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT NOT NULL, expires INTEGER)",
-    );
-  }
-  return local;
-}
+export {
+  deleteRecordSync,
+  getDatabasePath,
+  pruneExpiredRecords,
+  upsertRecordSync,
+};
 
-export async function readRecord<T>(
+export function readRecord<T>(
   path: string,
 ): Promise<{ value: T; tag: string } | null> {
-  if (!hosted) {
-    const row = localStore()
-      .prepare("SELECT body, tag FROM records WHERE path=?")
-      .get(path);
-    return row
-      ? { value: JSON.parse(String(row.body)), tag: String(row.tag) }
-      : null;
-  }
-  const blob = await get(prefix + path, { access: "private", useCache: false });
-  if (blob?.statusCode !== 200) return null;
-  return { value: await new Response(blob.stream).json(), tag: blob.blob.etag };
+  return sqliteReadRecord(path) as Promise<{ value: T; tag: string } | null>;
 }
 
-// Create once, or replace only the exact version the caller read.
-export async function writeRecord(
+export function writeRecord(
   path: string,
   value: unknown,
   tag?: string,
   ttlDays?: number,
-) {
-  const body = JSON.stringify(value);
-  if (!hosted) {
-    const db = localStore();
-    const nextTag = crypto.randomUUID();
-    const expires = ttlDays ? Date.now() + ttlDays * 86_400_000 : null;
-    db.prepare("DELETE FROM records WHERE expires <= ?").run(Date.now());
-    const saved = tag
-      ? db
-          .prepare(
-            "UPDATE records SET body=?, tag=?, expires=? WHERE path=? AND tag=?",
-          )
-          .run(body, nextTag, expires, path, tag)
-      : db
-          .prepare(
-            "INSERT OR IGNORE INTO records(path, body, tag, expires) VALUES(?,?,?,?)",
-          )
-          .run(path, body, nextTag, expires);
-    return saved.changes === 1 ? nextTag : null;
-  }
-  try {
-    const blob = await put(prefix + path, body, {
-      access: "private",
-      contentType: "application/json",
-      allowOverwrite: !!tag,
-      ifMatch: tag,
-      ttlDays,
-    });
-    return blob.etag;
-  } catch (error) {
-    if (error instanceof BlobPreconditionFailedError) return null;
-    // Blob also rejects creates at an existing path. Confirm existence before
-    // treating an ambiguous write response as a collision or a retried submit.
-    if (!tag && (await readRecord(path))) return null;
-    throw error;
-  }
+): Promise<string | null> {
+  return sqliteWriteRecord(path, value, tag, ttlDays);
 }
 
-const queue = "move-queue/";
-
-export async function queuedPaths(limit: number): Promise<string[]> {
-  if (!hosted) {
-    return localStore().prepare("SELECT path FROM records WHERE path GLOB 'move-queue/*' ORDER BY path LIMIT ?")
-      .all(limit).map(row => String(row.path));
-  }
-  const page = await list({ prefix: prefix + queue, limit });
-  return page.blobs.map(blob => blob.pathname.slice(prefix.length));
+export function queuedPaths(limit: number): Promise<string[]> {
+  return sqliteQueuedPaths(limit);
 }
 
-export async function acknowledgePaths(paths: string[]) {
-  if (!paths.length) return;
-  if (paths.some(path => !/^move-queue\/(solo|friend)\/[a-f0-9-]{36}\/\d{1,2}\.json$/.test(path)))
-    throw Error("Invalid archive path.");
-  if (hosted) {
-    await del(paths.map(path => prefix + path));
-  } else {
-    const remove = localStore().prepare("DELETE FROM records WHERE path = ?");
-    for (const path of paths) remove.run(path);
-  }
+export function acknowledgePaths(paths: string[]): Promise<void> {
+  return sqliteAcknowledgePaths(paths);
+}
+
+export function checkpointDatabase(): void {
+  sqliteCheckpointDatabase();
+}
+
+export function closeDatabase(): void {
+  sqliteCloseDatabase();
 }

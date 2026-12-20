@@ -7,7 +7,10 @@ process.umask(0o077);
 const directory = new URL("../.data/", import.meta.url);
 mkdirSync(directory, { recursive: true });
 const key = readFileSync(new URL("archive-key.pem", directory));
-const endpoint = process.env.ARCHIVE_TEST_ENDPOINT || "https://bid-and-line.vercel.app/api/archive";
+const endpoint =
+  process.env.ARCHIVE_TEST_ENDPOINT ||
+  process.env.ARCHIVE_ENDPOINT ||
+  "https://bidding-tic-tac-toe.onrender.com/api/archive";
 if (process.env.ARCHIVE_TEST_ENDPOINT && new URL(endpoint).hostname !== "127.0.0.1")
   throw Error("Use a loopback address for a local test.");
 

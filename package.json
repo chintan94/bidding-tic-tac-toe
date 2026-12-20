@@ -6,24 +6,25 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "NODE_ENV=development node server.mjs",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint app lib solver"
+    "start": "NODE_ENV=production node server.mjs",
+    "lint": "eslint app lib solver server.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "@vercel/analytics": "^2.0.1",
-    "@vercel/blob": "^2.9.0",
     "lucide-react": "^1.31.0",
     "next": "16.3.4",
     "react": "19.2.6",
     "react-dom": "19.2.6",
+    "ws": "^8.23.4",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "@types/ws": "^8.18.2",
     "eslint": "9.39.4",
     "eslint-config-next": "16.3.4",
     "typescript": "5.9.3"

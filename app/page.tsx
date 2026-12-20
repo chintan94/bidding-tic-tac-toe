@@ -48,6 +48,7 @@ type Room = {
   again: Side[];
   joined: boolean;
   game: View;
+  opponentConnected?: boolean;
 };
 type Modal = "settings" | "rules" | "room" | "leave" | null;
 const source = "https://github.com/chintan94/bidding-tic-tac-toe";
@@ -258,10 +259,8 @@ export default function Home() {
 
   useEffect(() => {
     retrySoloLogs();
-    const timer = setInterval(retrySoloLogs, 30000);
     window.addEventListener("online", retrySoloLogs);
     return () => {
-      clearInterval(timer);
       window.removeEventListener("online", retrySoloLogs);
     };
   }, []);
@@ -270,7 +269,9 @@ export default function Home() {
   useEffect(() => {
     if (!inLobby) return;
     let active = true;
+    let lastFetched = 0;
     async function refresh() {
+      lastFetched = Date.now();
       try {
         const response = await fetch("/api/games");
         if (response.ok) {
@@ -280,8 +281,16 @@ export default function Home() {
       } catch { /* Keep the last known count while offline. */ }
     }
     void refresh();
-    const timer = setInterval(refresh, 60000);
-    return () => { active = false; clearInterval(timer); };
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastFetched > 300_000) {
+        void refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [inLobby]);
 
   useEffect(() => {
@@ -314,25 +323,141 @@ export default function Home() {
   useEffect(() => {
     if (!currentCode) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const data = await requestRoom("sync", { code: currentCode });
-        if (active) {
-          setRoom((old) =>
-            old?.code === data.code && old.version < data.version ? data : old,
-          );
-          setNetwork("");
-        }
-      } catch (e) {
-        if (active) setNetwork((e as Error).message);
+    let terminal = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const clearReconnect = () => {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
       }
-      if (active) timer = setTimeout(poll, document.hidden ? 5000 : 1200);
     };
-    timer = setTimeout(poll, 650);
+
+    const scheduleReconnect = () => {
+      if (!active || terminal || document.hidden) return;
+      clearReconnect();
+      const base = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
+      const jitter = Math.floor(Math.random() * 400);
+      attempt++;
+      reconnectTimer = setTimeout(connect, base + jitter);
+    };
+
+    const connect = () => {
+      if (!active || terminal || document.hidden) return;
+      clearReconnect();
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const socket = new WebSocket(`${protocol}//${window.location.host}/ws/rooms`);
+      ws = socket;
+
+      socket.onopen = () => {
+        if (!active || ws !== socket) {
+          socket.close();
+          return;
+        }
+        socket.send(
+          JSON.stringify({
+            type: "auth",
+            code: currentCode,
+            token: playerKey(),
+          }),
+        );
+      };
+
+      socket.onmessage = (event) => {
+        if (!active || ws !== socket) return;
+        let msg: {
+          type?: string;
+          room?: Room;
+          opponentConnected?: boolean;
+          error?: string;
+        };
+        try {
+          msg = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        if (msg.type === "state" && msg.room) {
+          attempt = 0;
+          setNetwork("");
+          const nextRoom = msg.room;
+          setRoom((old) =>
+            old?.code === nextRoom.code && old.version > nextRoom.version
+              ? old
+              : nextRoom,
+          );
+        } else if (
+          msg.type === "presence" &&
+          typeof msg.opponentConnected === "boolean"
+        ) {
+          setRoom((old) =>
+            old?.code === currentCode
+              ? { ...old, opponentConnected: msg.opponentConnected }
+              : old,
+          );
+        } else if (msg.type === "expired") {
+          terminal = true;
+          setNetwork(msg.error || "This room has expired.");
+        } else if (msg.type === "error" && msg.error) {
+          setNetwork(msg.error);
+        }
+      };
+
+      socket.onclose = (event) => {
+        if (ws === socket) ws = null;
+        if (!active || terminal) return;
+        if (event.code === 4003 || event.code === 4004) {
+          terminal = true;
+          return;
+        }
+        if (!document.hidden) {
+          setNetwork("Connection interrupted. Reconnecting…");
+          scheduleReconnect();
+        }
+      };
+
+      socket.onerror = () => {
+        // onclose handles backoff and status messaging.
+      };
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        clearReconnect();
+        return;
+      }
+      if (!active || terminal) return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "sync" }));
+      } else {
+        attempt = 0;
+        connect();
+      }
+    };
+
+    const onOnline = () => {
+      if (!active || terminal || document.hidden) return;
+      attempt = 0;
+      connect();
+    };
+
+    connect();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+
     return () => {
       active = false;
-      clearTimeout(timer);
+      clearReconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+      if (ws) {
+        ws.close(1000, "Leaving room");
+        ws = null;
+      }
     };
   }, [currentCode]);
   useEffect(() => {
