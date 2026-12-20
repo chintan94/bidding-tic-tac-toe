@@ -48,6 +48,8 @@ export interface RoomHub {
   broadcastPresence(code: string): void;
   broadcastRoom(room: StoredRoom): void;
   evictRoom(code: string, reason?: string): void;
+  setArchiveFlusher(fn: (room: StoredRoom) => Promise<void> | void): void;
+  flushPendingArchive(code: string): Promise<boolean>;
   sweepExpired(now?: number): { evicted: number; dbPruned: number };
   activeStats(): { activeRooms: number; activeConnections: number };
   resetForTests(): void;

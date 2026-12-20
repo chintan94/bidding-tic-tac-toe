@@ -299,4 +299,44 @@ describe("WebSocket real-time rooms, reconnects, expiry, and restart recovery", 
       /403/,
     );
   });
+
+  it("flushes pending archive logs on WebSocket sync and before room expiry", async () => {
+    const hub = getRoomHub();
+    const hostToken = randomUUID();
+    const code = "ARC777";
+    const room = makeRoom(code, hashPlayerToken(hostToken), hashPlayerToken(randomUUID()));
+    room.state.id = randomUUID();
+    room.state.needsLog = true;
+    hub.saveRoom(room);
+
+    const flushed = [];
+    hub.setArchiveFlusher(async (pendingRoom) => {
+      flushed.push(pendingRoom.state.id);
+    });
+
+    const ws = await openWs(port);
+    const initial = waitForMessage(ws, (m) => m.type === "state");
+    ws.send(JSON.stringify({ type: "auth", code, token: hostToken }));
+    await initial;
+
+    const synced = waitForMessage(ws, (m) => m.type === "state");
+    ws.send(JSON.stringify({ type: "sync" }));
+    await synced;
+    // Allow locked flush promise to settle.
+    await hub.withRoomLock(code, () => {});
+    assert.deepEqual(flushed, [room.state.id]);
+    assert.equal(hub.getRoom(code).state.needsLog, undefined);
+    ws.close();
+
+    // Also verify expiry flushes an unarchived room before evicting it.
+    const expCode = "ARC888";
+    const expRoom = makeRoom(expCode, hashPlayerToken(hostToken), null);
+    expRoom.state.id = randomUUID();
+    expRoom.state.needsLog = true;
+    expRoom.expires = Date.now() - 1000;
+    hub.saveRoom(expRoom);
+    hub.sweepExpired(Date.now());
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(flushed, [room.state.id, expRoom.state.id]);
+  });
 });

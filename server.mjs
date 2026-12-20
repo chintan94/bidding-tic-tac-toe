@@ -159,6 +159,9 @@ export function attachRoomWebSockets(server) {
           ws.close(4004, "Room expired");
           return;
         }
+        if (room.state?.needsLog) {
+          void hub.flushPendingArchive(currentCode);
+        }
         sendJson({
           type: "state",
           room: hub.snapshotFor(room, currentSide),

@@ -55,6 +55,11 @@ async function handleRoom(request: Request) {
   }
 
   const hub = getRoomHub();
+  hub.setArchiveFlusher(async (pendingRoom) => {
+    if (pendingRoom.state.needsLog && pendingRoom.state.id) {
+      await logProgress("friend", pendingRoom.state.id, pendingRoom.state.game);
+    }
+  });
   const { action, code } = body;
 
   if (action === "create") {
