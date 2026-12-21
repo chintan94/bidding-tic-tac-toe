@@ -1,4 +1,5 @@
 import { logProgress } from "@/lib/game-log";
+import { rateLimitResponse } from "@/lib/rate-limit.mjs";
 import {
   getRoomHub,
   hashPlayerToken,
@@ -21,6 +22,8 @@ import {
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const roomsFull = () =>
+  json({ error: "All tables are busy right now. Please try again later." }, 503);
 
 export async function POST(request: Request) {
   try {
@@ -63,6 +66,9 @@ async function handleRoom(request: Request) {
   const { action, code } = body;
 
   if (action === "create") {
+    const limited = rateLimitResponse(request, "room-create");
+    if (limited) return limited;
+    if (!hub.hasRoomCapacity()) return roomsFull();
     const stack =
       body.startingChips === undefined ? DEFAULT_STACK : body.startingChips;
     if (!validStack(stack)) {
@@ -85,6 +91,7 @@ async function handleRoom(request: Request) {
       ).join("");
       const created = await hub.withRoomLock(generated, () => {
         if (hub.getRoom(generated)) return null;
+        if (!hub.hasRoomCapacity()) return "full";
         const room: StoredRoom = {
           code: generated,
           host: player,
@@ -96,6 +103,7 @@ async function handleRoom(request: Request) {
         hub.saveRoom(room);
         return room;
       });
+      if (created === "full") return roomsFull();
       if (created) return json(hub.snapshotFor(created, "X"));
     }
     return json({ error: "Please try creating a room again." }, 503);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { completedSolo } from "@/lib/game-schema";
+import { rateLimitResponse } from "@/lib/rate-limit.mjs";
 import { replay } from "@/lib/review";
 import { writeRecord } from "@/lib/storage";
 
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
       { error: "Open the game to send feedback." },
       { status: 403 },
     );
+  const limited = rateLimitResponse(request, "feedback");
+  if (limited) return limited;
   const text = await request.text();
   if (text.length > 8192) return invalid();
   let body: unknown;

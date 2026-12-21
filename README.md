@@ -109,6 +109,7 @@ flowchart LR
 
 - **Ephemeral active rooms**: Held in memory in `lib/room-hub.mjs` with per-room async locking and instant WebSocket push synchronization (`/ws/rooms`). Every mutation writes through to SQLite so active rooms recover seamlessly across Render deploys and restarts within their 24-hour inactivity TTL.
 - **Durable history and feedback**: `move-queue/*` snapshots, `feedback/*` submissions, and `stats/games.json` are stored in SQLite WAL (`${DATA_DIR}/game.sqlite`, mounted at `/var/data` on Render Persistent Disk). There is zero Vercel Blob usage and zero continuous polling.
+- **Public write limits**: `POST /api/games`, `POST /api/feedback`, and room creation share a per-client limiter (`lib/rate-limit.mjs`) that returns 429. `server.mjs` resolves the client from the socket address, or on Render (`RENDER=true`) from the rightmost `X-Forwarded-For` entry (override the hop count with `TRUSTED_PROXY_HOPS`). `move-queue/*` and `feedback/*` rows expire after 30 days and are capped at 50,000 and 10,000 rows; active rooms are capped at 10,000. Requests past a cap return 503.
 - **Local collector**: Point `ARCHIVE_ENDPOINT` at the Render URL (`https://bidding-tic-tac-toe.onrender.com/api/archive` by default) to drain `move-queue/*` into `.data/match-history.sqlite`.
 
 ### Deployment and cost controls
