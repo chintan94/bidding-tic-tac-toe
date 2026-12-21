@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import next from "next";
 import { WebSocket, WebSocketServer } from "ws";
+import {
+  CLIENT_ADDRESS_HEADER,
+  resolveClientAddress,
+} from "./lib/rate-limit.mjs";
 import { getRoomHub, hashPlayerToken } from "./lib/room-hub.mjs";
 import { checkpointDatabase, closeDatabase } from "./lib/sqlite-store.mjs";
 
@@ -26,6 +30,11 @@ function isAllowedOrigin(req) {
     .map((s) => s.trim())
     .filter(Boolean);
   return extra.includes(origin);
+}
+
+// Overwrite any client-supplied value so routes only see the trusted address.
+export function stampClientAddress(req) {
+  req.headers[CLIENT_ADDRESS_HEADER] = resolveClientAddress(req);
 }
 
 export function attachRoomWebSockets(server) {
@@ -227,6 +236,7 @@ if (isEntrypoint) {
 
   const hub = getRoomHub();
   const server = createServer((req, res) => {
+    stampClientAddress(req);
     if (req.method === "GET" && (req.url === "/health" || req.url === "/api/health")) {
       const stats = hub.activeStats();
       res.writeHead(200, {

@@ -1,5 +1,6 @@
 import { soloProgress } from "@/lib/game-schema";
 import { gameCount, logProgress } from "@/lib/game-log";
+import { rateLimitResponse } from "@/lib/rate-limit.mjs";
 import { replay } from "@/lib/review";
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,8 @@ export async function POST(request: Request) {
     .trim();
   if (origin && URL.parse(origin)?.host !== expectedHost)
     return new Response(null, { status: 403 });
+  const limited = rateLimitResponse(request, "games");
+  if (limited) return limited;
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return new Response(null, { status: 415 });
   const body = await request.text();

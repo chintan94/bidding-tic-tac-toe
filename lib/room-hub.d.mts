@@ -1,6 +1,7 @@
 import type { Game, Side, View } from "./game";
 
 export const ROOM_LIFETIME_MS: number;
+export const MAX_ACTIVE_ROOMS: number;
 
 export type RoomMatch = {
   game: Game;
@@ -39,9 +40,11 @@ export type RoomClient = {
 };
 
 export interface RoomHub {
+  maxActiveRooms: number;
   withRoomLock<T>(code: string, fn: () => Promise<T> | T): Promise<T>;
   getRoom(code: string, now?: number): StoredRoom | null;
   saveRoom(room: StoredRoom): void;
+  hasRoomCapacity(now?: number): boolean;
   isSideConnected(code: string, side: Side): boolean;
   snapshotFor(room: StoredRoom, side: Side): RoomSnapshot;
   subscribe(code: string, client: RoomClient): () => void;
