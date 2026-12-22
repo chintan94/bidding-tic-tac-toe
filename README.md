@@ -1,6 +1,6 @@
 # Bid & Line
 
-[Play bidding tic-tac-toe](https://bid-and-line.vercel.app)
+[Play bidding tic-tac-toe](https://bidding-tic-tac-toe.onrender.com/)
 
 Play a solo match against the optimal bot, or choose **Play a friend** to create a two-player room. Send the invite link or six-character code to your opponent. Both players can request a rematch at the same table.
 
@@ -64,13 +64,13 @@ node --experimental-strip-types solver/tactics.test.mjs
 
 After a solo match, pick a mark on the review board to see that auction’s bids and the solver’s bid from your seat. Choose **Whole match** for general feedback. Players can send a reaction, a written note, or both. The submitted record includes the starting stack, initial tie holder, auction history, selected auction and result so the game can be replayed.
 
-To read submissions, open the [private Vercel store](https://vercel.com/chintan94s-projects/bidding-tic-tac-toe/stores/blob/store_tL9jnsqetzCnUQuR/manage-blobs) and select the `feedback/` folder. Each JSON file is one submission. Preview deployments use a separate `preview/` prefix.
+Render stores submissions for up to 30 days in `/var/data/game.sqlite` on the service’s persistent disk. To inspect them from an authorized session, query `SELECT body FROM records WHERE path LIKE 'feedback/%'` in that database.
 
 ## Local move archive and public game count
 
 Since November 29, 2026, the game queues a private snapshot after each solo auction and placement and each accepted bid or placement in a friend room. Each snapshot has a random match ID, mode, starting stack, initial tie holder, auction bids, winners, chosen squares, result so far, and server receipt time. A rematch gets a new ID. The move archive excludes names, IP addresses, location, device information, room codes and seat credentials. Players can submit feedback separately.
 
-The hourly Codex collector on the owner's Mac runs `node scripts/collect-games.mjs` from this checkout. It uses the private signing key in `.data/archive-key.pem` to fetch queued snapshots over HTTPS. It commits them to `.data/match-history.sqlite`, publishes the number of distinct finished games, then acknowledges those snapshots for deletion from the private Blob store. If the Mac is asleep or offline, queued data waits for the next successful collection. The homepage shows the most recently published total. Older games have no comprehensive history.
+The hourly Codex collector on the owner's Mac runs `node scripts/collect-games.mjs` from this checkout. It uses the private signing key in `.data/archive-key.pem` to fetch queued snapshots over HTTPS. It commits them to `.data/match-history.sqlite`, publishes the number of distinct finished games, then acknowledges the snapshots so the server can remove them from its SQLite queue. If the Mac is asleep or offline, the server keeps uncollected snapshots for up to 30 days. The homepage shows the most recently published total. Older games have no comprehensive history.
 
 To inspect the local archive:
 
@@ -94,7 +94,7 @@ Open the address printed by Next.js. Use a separate browser profile to test a fr
 
 ## Hosting and architecture
 
-Bid & Line runs on **Render** (not Vercel) as a single Node.js web service defined in `render.yaml`.
+Bid & Line runs on **Render** as a single Node.js web service defined in `render.yaml`.
 
 ```mermaid
 flowchart LR
@@ -117,4 +117,4 @@ flowchart LR
 - **Plan**: Render Web Service (`starter`, ~$7/mo) + 1 GB Persistent Disk (`$0.25/mo`), covered by Render startup credits (~$7.25/mo total, $0 out-of-pocket).
 - **Deploy**: Connect the GitHub repo as a Render Blueprint (`render.yaml`). Health check runs at `GET /health`.
 - **Monitoring**: Watch Render billing/credit balance and disk usage (SQLite stays well under 100 MB; expired rooms are swept every 5 minutes).
-- **Rollback**: Re-pointing traffic or keeping the previous deployment live until Render health checks and multiplayer smoke tests pass provides an instant rollback path.
+- **Rollback**: Use Render’s deploy history to restore a previous compatible release. Keep both legacy Vercel links redirecting to Render with room query parameters intact.
