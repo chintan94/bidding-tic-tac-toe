@@ -70,6 +70,8 @@ Render stores submissions for up to 30 days in `/var/data/game.sqlite` on the se
 
 Since November 29, 2026, the game queues a private snapshot after each solo auction and placement and each accepted bid or placement in a friend room. Each snapshot has a random match ID, mode, starting stack, initial tie holder, auction bids, winners, chosen squares, result so far, and server receipt time. A rematch gets a new ID. The move archive excludes names, IP addresses, location, device information, room codes and seat credentials. Players can submit feedback separately.
 
+If a friend-room snapshot cannot be queued immediately, the room keeps a pending archive flag in SQLite. Room requests, WebSocket sync messages, and the periodic sweep can retry the write. Room expiry makes a final best-effort attempt.
+
 The hourly Codex collector on the owner's Mac runs `node scripts/collect-games.mjs` from this checkout. It uses the private signing key in `.data/archive-key.pem` to fetch queued snapshots over HTTPS. It commits them to `.data/match-history.sqlite`, publishes the number of distinct finished games, then acknowledges the snapshots so the server can remove them from its SQLite queue. If the Mac is asleep or offline, the server keeps uncollected snapshots for up to 30 days. The homepage shows the most recently published total. Older games have no comprehensive history.
 
 To inspect the local archive:
@@ -107,14 +109,14 @@ flowchart LR
 
 ### Storage and persistence
 
-- **Ephemeral active rooms**: Held in memory in `lib/room-hub.mjs` with per-room async locking and instant WebSocket push synchronization (`/ws/rooms`). Every mutation writes through to SQLite so active rooms recover seamlessly across Render deploys and restarts within their 24-hour inactivity TTL.
+- **Ephemeral active rooms**: Held in memory in `lib/room-hub.mjs` with per-room async locking and WebSocket push synchronization (`/ws/rooms`). Room updates are written to SQLite before they replace the cached copy, so active rooms can recover across Render deploys and restarts within their 24-hour inactivity TTL.
 - **Durable history and feedback**: `move-queue/*` snapshots, `feedback/*` submissions, and `stats/games.json` are stored in SQLite WAL (`${DATA_DIR}/game.sqlite`, mounted at `/var/data` on Render Persistent Disk). There is zero Vercel Blob usage and zero continuous polling.
-- **Public write limits**: `POST /api/games`, `POST /api/feedback`, and room creation share a per-client limiter (`lib/rate-limit.mjs`) that returns 429. `server.mjs` resolves the client from the socket address, or on Render (`RENDER=true`) from the rightmost `X-Forwarded-For` entry (override the hop count with `TRUSTED_PROXY_HOPS`). `move-queue/*` and `feedback/*` rows expire after 30 days and are capped at 50,000 and 10,000 rows; active rooms are capped at 10,000. Requests past a cap return 503.
+- **Public write limits**: `POST /api/games`, `POST /api/feedback`, and room creation use separate per-client buckets in `lib/rate-limit.mjs`. Exceeding a limit returns 429 with a `Retry-After` header. `server.mjs` resolves the client from the socket address, or on Render (`RENDER=true`) from the rightmost `X-Forwarded-For` entry (override the hop count with `TRUSTED_PROXY_HOPS`). `move-queue/*` and `feedback/*` rows expire after 30 days and are capped at 50,000 and 10,000 rows; active rooms are capped at 10,000. Requests past a cap return 503.
 - **Local collector**: Point `ARCHIVE_ENDPOINT` at the Render URL (`https://bidding-tic-tac-toe.onrender.com/api/archive` by default) to drain `move-queue/*` into `.data/match-history.sqlite`.
 
 ### Deployment and cost controls
 
 - **Plan**: Render Web Service (`starter`, ~$7/mo) + 1 GB Persistent Disk (`$0.25/mo`), covered by Render startup credits (~$7.25/mo total, $0 out-of-pocket).
-- **Deploy**: Connect the GitHub repo as a Render Blueprint (`render.yaml`). Health check runs at `GET /health`.
+- **Deploy**: Connect the GitHub repo as a Render Blueprint (`render.yaml`). Render automatically deploys commits from the branch selected in Render; the Blueprint does not pin a branch. The build installs dev dependencies with `npm ci --include=dev` before running `npm run build`. Health check runs at `GET /health`. Automatic Vercel Git deployments are disabled in `vercel.json`.
 - **Monitoring**: Watch Render billing/credit balance and disk usage (SQLite stays well under 100 MB; expired rooms are swept every 5 minutes).
 - **Rollback**: Use Render’s deploy history to restore a previous compatible release. Keep both legacy Vercel links redirecting to Render with room query parameters intact.
